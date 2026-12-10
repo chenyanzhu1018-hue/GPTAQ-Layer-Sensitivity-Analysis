@@ -1,0 +1,19 @@
+experiment:
+  name: qwen3_gptaq_layer_analysis
+  reference_model: Qwen/Qwen3-1.7B-Base
+  quantized_model: path-or-hub-id-of-gptaq-checkpoint
+  dataset: wikitext
+  dataset_config: wikitext-2-raw-v1
+  split: test
+  text_column: text
+  samples: 8
+  sequence_length: 512
+  dtype: float16
+  seed: 42
+  quantization:
+    method: GPTAQ
+    weight_bits: 4
+    group_size: 128
+    alpha: 0.25
+    calibration_samples: 32
+    calibration_seed: 42

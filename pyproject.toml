@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gptaq-layer-analysis"
+version = "0.1.0"
+description = "Layer-wise sensitivity and error propagation analysis for quantized Transformer checkpoints"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "torch>=2.2",
+  "transformers>=4.45",
+  "datasets>=3.0",
+  "numpy>=1.26",
+  "pandas>=2.1",
+  "matplotlib>=3.8",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
