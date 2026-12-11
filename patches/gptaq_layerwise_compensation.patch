@@ -1,0 +1,30 @@
+diff --git a/fake_quant/utils.py b/fake_quant/utils.py
+--- a/fake_quant/utils.py
++++ b/fake_quant/utils.py
+@@ -128,6 +128,12 @@ def parser_gen():
+     parser.add_argument('--asym_calibrate', action=argparse.BooleanOptionalAction, default=False,
+                         help='enable GPTAQ asymmetric calibration')
++    parser.add_argument('--compensation_layers', type=int, nargs='*', default=None,
++                        help=('Decoder block indices where GPTAQ interlayer compensation is enabled. '
++                              'Default: all blocks (upstream behavior). Pass no indices to disable it.'))
++    parser.add_argument('--gptaq_alpha', type=float, default=0.25,
++                        help='GPTAQ interlayer compensation strength for selected decoder blocks.')
+ 
+     # General Quantization Arguments
+     parser.add_argument('--int8_down_proj', action=argparse.BooleanOptionalAction, default=False,
+diff --git a/fake_quant/gptaq_utils.py b/fake_quant/gptaq_utils.py
+--- a/fake_quant/gptaq_utils.py
++++ b/fake_quant/gptaq_utils.py
+@@ -270,8 +270,13 @@ def gptaq_fwrd(model, dataloader, dev, args):
+             for name in subset:
+                 layer_w_groupsize = args.w_groupsize
++                selected = getattr(args, 'compensation_layers', None)
++                alpha = getattr(args, 'gptaq_alpha', 0.25)
++                if selected is not None and i not in selected:
++                    alpha = 0.0
+                 gptq[name].fasterquant(
+                     percdamp=args.percdamp, groupsize=layer_w_groupsize, actorder=args.act_order,
+-                    static_groups=args.static_groups
++                    static_groups=args.static_groups, alpha=alpha
+                 )
+                 quantizers['model.layers.%d.%s' % (i, name)] = gptq[name].quantizer
