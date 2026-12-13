@@ -14,6 +14,7 @@ dependencies = [
   "numpy>=1.26",
   "optimum==1.24.0",
   "PyYAML>=6.0",
+  "safetensors>=0.4",
   "torch>=2.4",
   "tqdm>=4.66",
   "transformers[sentencepiece]==4.51.3",

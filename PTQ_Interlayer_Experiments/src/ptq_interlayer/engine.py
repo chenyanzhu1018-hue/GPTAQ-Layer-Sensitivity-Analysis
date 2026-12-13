@@ -4,16 +4,20 @@ import argparse
 import inspect
 import time
 import warnings
+from pathlib import Path
 
 import torch
 from transformers import AutoModelForCausalLM
 from transformers import AutoTokenizer
+from safetensors.torch import save_file
 
 from brevitas.export.inference.manager import quant_inference_mode
 from brevitas.graph.utils import remove_weight_orig
 from brevitas_examples.common.accelerate_utils.accelerate import offload_model
 from brevitas_examples.common.accelerate_utils.accelerate import remove_hooks
 from brevitas_examples.common.generative.quantize import quantize_model
+from brevitas.quant_tensor import _unpack_quant_tensor
+from brevitas.utils.python_utils import recurse_getattr
 
 from ptq_interlayer.algorithms.apply import apply_gptaq
 from ptq_interlayer.algorithms.apply import apply_gptq
@@ -44,6 +48,7 @@ def call_with_supported_kwargs(function, **kwargs):
 def create_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument('--model', required=True)
+    parser.add_argument('--revision')
     parser.add_argument('--dtype', choices=['float16', 'bfloat16', 'float32'], default='float16')
     parser.add_argument('--dataset', choices=['wikitext2'], default='wikitext2')
     parser.add_argument('--eval', action='store_true')
@@ -60,6 +65,8 @@ def create_parser():
     parser.add_argument('--gpxq-act-order', action='store_true')
     parser.add_argument('--gpxq-percdamp', type=float, default=.01)
     parser.add_argument('--gptaq-alpha', type=float, default=.25)
+    parser.add_argument('--gptaq-compensation-layers', type=int, nargs='*', default=None)
+    parser.add_argument('--save-quantized-model', type=Path, default=None)
     parser.add_argument('--gpxq-profile', action='store_true')
     parser.add_argument('--metrics-output', required=True)
     parser.add_argument('--skip-float-eval', action='store_true')
@@ -102,11 +109,48 @@ def build_quantized_model(model, args, dtype):
     return model.eval()
 
 
+def save_quantized_checkpoint(model, tokenizer, output_dir):
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    modules = dict(model.named_modules())
+    weights = {}
+    for key, value in model.state_dict().items():
+        if not isinstance(value, torch.Tensor) or 'quant' in key or key.endswith('.weight_orig'):
+            continue
+        if key.endswith('.weight'):
+            module = modules.get(key[:-len('.weight')])
+            quant_weight = getattr(module, 'quant_weight', None)
+            if callable(quant_weight):
+                value = _unpack_quant_tensor(quant_weight())
+        weights[key] = value.detach().to('cpu').contiguous().clone()
+    if not weights:
+        raise RuntimeError('No model weights were available to export.')
+
+    model.config.save_pretrained(output_dir)
+    tokenizer.save_pretrained(output_dir)
+    if getattr(model, 'generation_config', None) is not None:
+        model.generation_config.save_pretrained(output_dir)
+    save_file(weights, str(output_dir / 'model.safetensors'))
+
+
 def run(args):
+    if args.gptaq_compensation_layers is not None and (not args.gptaq or args.no_quantize):
+        raise ValueError('--gptaq-compensation-layers requires quantized GPTAQ mode.')
+    if args.save_quantized_model is not None and (not args.gptaq or args.no_quantize):
+        raise ValueError('--save-quantized-model currently requires quantized GPTAQ mode.')
     torch.manual_seed(args.seed)
     dtype = getattr(torch, args.dtype)
-    model = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=dtype).eval()
-    tokenizer = AutoTokenizer.from_pretrained(args.model)
+    model = AutoModelForCausalLM.from_pretrained(
+        args.model, torch_dtype=dtype, revision=args.revision).eval()
+    if args.gptaq_compensation_layers is not None:
+        decoder_blocks = recurse_getattr(model, args.gpxq_block_name)
+        invalid_layers = sorted(
+            set(args.gptaq_compensation_layers) - set(range(len(decoder_blocks))))
+        if invalid_layers:
+            raise ValueError(
+                f'Compensation layer indices out of range for '
+                f'{args.gpxq_block_name} ({len(decoder_blocks)} blocks): {invalid_layers}')
+    tokenizer = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
     calibration = load_wikitext2(
         tokenizer, 'train', args.nsamples, args.seqlen, args.seed)
     evaluation = load_wikitext2(
@@ -151,13 +195,18 @@ def run(args):
             profile_enabled=args.gpxq_profile,
             percdamp=args.gpxq_percdamp)
         if args.gptaq:
-            kwargs.update(alpha=args.gptaq_alpha)
+            kwargs.update(
+                alpha=args.gptaq_alpha,
+                compensation_layers=args.gptaq_compensation_layers,
+                compensation_block_name=args.gpxq_block_name)
         start = time.perf_counter()
         raw_profile = algorithm(model, calibration, **kwargs)
         synchronize_cuda()
         algorithm_time = time.perf_counter() - start
 
     peak = torch.cuda.max_memory_allocated() if torch.cuda.is_available() else None
+    if args.save_quantized_model is not None:
+        save_quantized_checkpoint(model, tokenizer, args.save_quantized_model)
     remove_weight_orig(model)
     quant_ppl = None
     if args.eval:

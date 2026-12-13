@@ -1,0 +1,42 @@
+experiment:
+  name: experiment3_qwen3_compensation_ablation
+  output_dir: results/experiment3
+  methods: [gptaq]
+  bit_widths: [4]
+  repetitions: 1
+  compensation_sweep:
+    decoder_layers: 28
+    include_no_compensation: true
+    include_each_decoder_block: true
+    include_all_blocks: true
+
+model:
+  id: Qwen/Qwen3-1.7B-Base
+  revision: main
+  dtype: float16
+  num_decoder_layers: 28
+
+data:
+  name: wikitext2
+  calibration_split: train
+  evaluation_split: test
+  calibration_samples: 32
+  sequence_length: 512
+  seed: 42
+
+quantization:
+  group_size: 128
+  granularity: per_group
+  symmetric: true
+  activation_bit_width: null
+  activation_order: true
+  block_name: model.layers
+
+algorithms:
+  gptaq:
+    percdamp: 0.01
+    alpha: 0.25
+
+measurement:
+  profile_phases: true
+  skip_existing: true

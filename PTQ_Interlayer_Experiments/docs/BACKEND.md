@@ -22,3 +22,15 @@ pip install -e ".[test]"
 
 正式实验应记录本仓库 Git commit、Python 包锁定版本、GPU 和 CUDA 版本。结果 JSON
 会同时保存运行参数，便于追溯。
+
+## GPTAQ 逐层补偿消融
+
+GPTAQ 默认在所有 decoder block 使用配置的 `alpha`。消融运行可传入
+`--gptaq-compensation-layers`：
+
+- 不带索引（空列表）表示所有 block 都禁用补偿；
+- 带一个或多个索引表示只在这些 block 启用补偿；
+- 不传该选项表示保持默认的全层补偿。
+
+实验三的配置会为 Qwen3-1.7B 展开无补偿、每个 decoder block 单独补偿和全层补偿运行。
+逐层配置按 `model.layers` 的零起始索引选择 block。

@@ -16,6 +16,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Compare layer-wise hidden-state errors between reference and quantized checkpoints.")
     parser.add_argument("--reference", required=True, help="FP reference model ID or local checkpoint")
     parser.add_argument("--quantized", required=True, help="GPTAQ-quantized model ID or local checkpoint")
+    parser.add_argument("--revision", default=None, help="Model revision used for reference and tokenizer")
     parser.add_argument("--dataset", default="wikitext", help="Hugging Face dataset name")
     parser.add_argument("--dataset-config", default="wikitext-2-raw-v1")
     parser.add_argument("--split", default="test")
@@ -29,8 +30,10 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def load_model(model_id: str, dtype: torch.dtype, device: str):
+def load_model(model_id: str, dtype: torch.dtype, device: str, revision: str | None = None):
     kwargs = {"torch_dtype": dtype, "low_cpu_mem_usage": True}
+    if revision is not None:
+        kwargs["revision"] = revision
     if device == "auto":
         kwargs["device_map"] = "auto"
     elif device != "cpu":
@@ -62,9 +65,10 @@ def main() -> None:
     if args.samples < 1 or args.sequence_length < 2:
         raise ValueError("--samples must be positive and --sequence-length at least 2")
     dtype = getattr(torch, args.dtype)
-    tokenizer = AutoTokenizer.from_pretrained(args.reference, use_fast=True)
-    reference = load_model(args.reference, dtype, args.device)
-    quantized = load_model(args.quantized, dtype, args.device)
+    tokenizer = AutoTokenizer.from_pretrained(
+        args.reference, use_fast=True, revision=args.revision)
+    reference = load_model(args.reference, dtype, args.device, args.revision)
+    quantized = load_model(args.quantized, dtype, args.device, args.revision)
     ref_layers = decoder_layers(reference, args.layer_path)
     quant_layers = decoder_layers(quantized, args.layer_path)
     if len(ref_layers) != len(quant_layers):

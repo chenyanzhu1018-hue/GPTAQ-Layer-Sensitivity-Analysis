@@ -1,6 +1,7 @@
 experiment:
   name: qwen3_gptaq_layer_analysis
   reference_model: Qwen/Qwen3-1.7B-Base
+  # Produced by the Qwen-compatible GPTAQ implementation in PTQ_Interlayer_Experiments.
   quantized_model: path-or-hub-id-of-gptaq-checkpoint
   dataset: wikitext
   dataset_config: wikitext-2-raw-v1

@@ -30,13 +30,18 @@ def _merge_profile(profile, gpxq):
         profile['profiled_layers'] = profile.get('profiled_layers', 0) + 1
 
 
-def _gpxq_block_optimization_callback(block, gpxq, cached_args, cached_kwargs, update_kwargs):
+def _gpxq_block_optimization_callback(
+        block, gpxq, cached_args, cached_kwargs, update_kwargs, block_index=None):
     for _ in tqdm(range(gpxq.num_layers), desc="Layers", leave=False):
         for args, kwargs in zip(cached_args, cached_kwargs):
             args = send_to_device(args, 'cuda')
             kwargs = send_to_device(kwargs, 'cuda')
             block(*args, **kwargs)
-        gpxq.update(**update_kwargs)
+        layer_update_kwargs = update_kwargs
+        if block_index is not None and 'compensation_layers' in update_kwargs:
+            layer_update_kwargs = dict(update_kwargs)
+            layer_update_kwargs['compensation_block_index'] = block_index
+        gpxq.update(**layer_update_kwargs)
 
 
 @torch.no_grad()
@@ -96,7 +101,9 @@ def block_optimization(
     for index, block in tqdm(enumerate(blocks), desc="Blocks", total=len(blocks)):
         with context_manager_func(block, **context_manager_kwargs) as gpxq:
             _set_profile_enabled(gpxq, profile_enabled)
-            block_optimization_callback(block, gpxq, cached_args, cached_kwargs, update_kwargs)
+            block_optimization_callback(
+                block, gpxq, cached_args, cached_kwargs, update_kwargs,
+                block_index=index)
             _merge_profile(profile, gpxq)
 
         if index < len(blocks) - 1:
@@ -244,6 +251,8 @@ def apply_gptaq(
         block_name=None,
         percdamp=.01,
         alpha=.25,
+        compensation_layers=None,
+        compensation_block_name='model.layers',
         profile_enabled=False):
     return _gpfq_callback(
         model,
@@ -254,4 +263,6 @@ def apply_gptaq(
         gpfq_class=GPTAQ,
         profile_enabled=profile_enabled,
         percdamp=percdamp,
-        alpha=alpha)
+        alpha=alpha,
+        compensation_layers=compensation_layers,
+        compensation_block_name=compensation_block_name)

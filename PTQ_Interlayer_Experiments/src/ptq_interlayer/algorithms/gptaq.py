@@ -20,12 +20,39 @@ except ImportError:
     LinAlgError = RuntimeError
 
 
+def layer_compensation_alpha(
+        layer_name, block_name, compensation_layers, alpha, block_index=None):
+    if compensation_layers is None:
+        return alpha
+    if block_index is None:
+        block_prefix = block_name.rstrip('.') + '.'
+        if not layer_name.startswith(block_prefix):
+            raise ValueError(
+                f'Layer {layer_name!r} is not under decoder path {block_name!r}.')
+        block_index_text = layer_name[len(block_prefix):].split('.', 1)[0]
+        if not block_index_text.isdecimal():
+            raise ValueError(
+                f'Unable to read decoder block index from layer {layer_name!r}.')
+        block_index = int(block_index_text)
+    return alpha if block_index in compensation_layers else 0.0
+
+
 class GPTAQ(Qronos):
     """GPTQ with asymmetric input-drift compensation."""
 
-    def single_layer_update(self, percdamp=.01, c=1e4, alpha=.25):
+    def single_layer_update(
+            self,
+            percdamp=.01,
+            c=1e4,
+            alpha=.25,
+            compensation_layers=None,
+            compensation_block_name='model.layers',
+            compensation_block_index=None):
         assert not self.layer.weight_quant.requires_quant_input, \
             "GPTAQ does not support weight quantizers requiring input metadata."
+        alpha = layer_compensation_alpha(
+            self.name, compensation_block_name, compensation_layers, alpha,
+            block_index=compensation_block_index)
         setup_start = self.profiler.start()
         if hasattr(self.layer, 'allocate_params'):
             self.layer.allocate_params(self.layer)
@@ -78,9 +105,12 @@ class GPTAQ(Qronos):
         self.profiler.stop('matrix_decomposition', decomposition_start)
 
         compensation_start = self.profiler.start()
-        d_xxt = d_xxt.to(dev)
-        correction = alpha * torch.matmul(
-            torch.triu(torch.matmul(d_xxt, h_inv.transpose(2, 1)), diagonal=1), h_inv)
+        if alpha == 0.0:
+            correction = torch.zeros_like(h_inv)
+        else:
+            d_xxt = d_xxt.to(dev)
+            correction = alpha * torch.matmul(
+                torch.triu(torch.matmul(d_xxt, h_inv.transpose(2, 1)), diagonal=1), h_inv)
         del d_xxt, self.H
         self.profiler.stop('interlayer_compensation', compensation_start)
 

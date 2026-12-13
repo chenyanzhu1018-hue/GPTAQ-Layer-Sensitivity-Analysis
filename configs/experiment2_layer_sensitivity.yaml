@@ -1,0 +1,42 @@
+experiment:
+  name: experiment2_layer_sensitivity
+  output_dir: results/experiment2
+
+model:
+  id: Qwen/Qwen3-1.7B-Base
+  revision: main
+  quantized_checkpoint: PTQ_Interlayer_Experiments/results/experiment2/gptaq_w4a16_r0_checkpoint
+  dtype: float16
+  device: auto
+  layer_path: model.layers
+
+data:
+  name: wikitext
+  config: wikitext-2-raw-v1
+  split: test
+  text_column: text
+  samples: 24
+  replicates: 3
+  samples_per_replicate: 8
+  sequence_length: 512
+
+quantization_metadata:
+  method: GPTAQ
+  implementation: PTQ_Interlayer_Experiments
+  weight_bits: 4
+  group_size: 128
+  alpha: 0.25
+  calibration_samples: 32
+  calibration_split: train
+  calibration_seed: 42
+
+analysis:
+  output_dir: results/experiment2/layer_metrics
+  metrics:
+    - relative_l2
+    - rmse
+    - max_abs_error
+    - cosine_similarity
+  compare:
+    - local_block_error
+    - cumulative_hidden_state_drift

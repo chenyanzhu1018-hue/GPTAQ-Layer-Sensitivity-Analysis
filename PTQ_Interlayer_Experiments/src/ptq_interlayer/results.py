@@ -19,6 +19,10 @@ def load_record(path, run):
         'method': run.method,
         'weight_bit_width': run.bit_width,
         'repetition': run.repetition,
+        'compensation_condition': run.compensation_condition,
+        'compensation_layers': (
+            None if run.compensation_layers is None
+            else ','.join(str(index) for index in run.compensation_layers)),
         'ppl': ppl,
         'quantization_time_s': result.get('quantization_total_time'),
         'peak_memory_mib': _mib(result.get('quantization_peak_memory_bytes')),
@@ -42,13 +46,15 @@ def write_summary(output_dir, run_records):
         writer.writeheader()
         writer.writerows(records)
 
-    by_key = {(run.method, run.bit_width, run.repetition): record
+    by_key = {(run.method, run.bit_width, run.repetition,
+               run.compensation_condition): record
               for run, record in run_records}
     comparisons = {}
     for run, qronos in run_records:
         if run.method != 'qronos':
             continue
-        gptq = by_key.get(('gptq', run.bit_width, run.repetition))
+        gptq = by_key.get((
+            'gptq', run.bit_width, run.repetition, run.compensation_condition))
         if not gptq:
             continue
         comparisons[run.run_id] = {

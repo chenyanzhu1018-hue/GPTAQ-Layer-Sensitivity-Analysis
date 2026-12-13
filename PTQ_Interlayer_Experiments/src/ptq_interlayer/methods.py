@@ -30,6 +30,8 @@ def backend_args(config, run, metrics_path):
         '--metrics-output', str(metrics_path),
         *METHOD_FLAGS[run.method],
     ]
+    if model.get('revision'):
+        args.extend(['--revision', str(model['revision'])])
     if quant.get('activation_order', False):
         args.append('--gpxq-act-order')
     if quant.get('symmetric', True):
@@ -46,4 +48,11 @@ def backend_args(config, run, metrics_path):
         args.extend(['--gpxq-percdamp', str(algorithm['percdamp'])])
     if run.method == 'gptaq' and 'alpha' in algorithm:
         args.extend(['--gptaq-alpha', str(algorithm['alpha'])])
+    if run.method == 'gptaq' and run.compensation_layers is not None:
+        args.append('--gptaq-compensation-layers')
+        args.extend(str(index) for index in run.compensation_layers)
+    if run.method == 'gptaq' and raw.get('measurement', {}).get(
+            'save_quantized_model', False):
+        checkpoint_path = metrics_path.parent / f'{run.run_id}_checkpoint'
+        args.extend(['--save-quantized-model', str(checkpoint_path)])
     return args

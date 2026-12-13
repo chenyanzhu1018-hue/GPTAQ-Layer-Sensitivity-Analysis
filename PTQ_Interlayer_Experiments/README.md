@@ -29,3 +29,13 @@ Windows PowerShell 将 `source .venv/bin/activate` 替换为：
 完整说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、
 [docs/EXPERIMENT1.md](docs/EXPERIMENT1.md) 和 [docs/BACKEND.md](docs/BACKEND.md)。
 上游代码归属与许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+实验二、三的 Qwen3 配置分别位于
+`configs/experiment2_qwen3_layer_sensitivity.yaml` 和
+`configs/experiment3_qwen3_compensation_ablation.yaml`。实验三配置会展开为无补偿、
+逐个 decoder block 补偿和全层补偿对照：
+
+```powershell
+ptq-exp run --config configs/experiment2_qwen3_layer_sensitivity.yaml
+ptq-exp run --config configs/experiment3_qwen3_compensation_ablation.yaml
+```

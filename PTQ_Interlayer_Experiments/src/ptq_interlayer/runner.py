@@ -15,7 +15,13 @@ def run_experiment(config, backend, force=False, dry_run=False):
     for run in config.runs():
         metrics_path = config.output_dir / f'{run.run_id}.json'
         command = backend.command(backend_args(config, run, metrics_path))
-        if metrics_path.exists() and skip_existing and not force:
+        checkpoint_path = config.output_dir / f'{run.run_id}_checkpoint'
+        checkpoint_required = (
+            run.method == 'gptaq'
+            and config.raw.get('measurement', {}).get('save_quantized_model', False))
+        checkpoint_exists = (checkpoint_path / 'model.safetensors').exists()
+        if (metrics_path.exists() and skip_existing and not force
+                and (not checkpoint_required or checkpoint_exists)):
             print(f'[skip] {run.run_id}')
         else:
             print('[run] ' + ' '.join(command))
