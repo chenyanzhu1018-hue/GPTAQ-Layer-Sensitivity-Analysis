@@ -15,7 +15,7 @@ from brevitas.export.inference.manager import quant_inference_mode
 from brevitas.graph.utils import remove_weight_orig
 from brevitas_examples.common.accelerate_utils.accelerate import offload_model
 from brevitas_examples.common.accelerate_utils.accelerate import remove_hooks
-from brevitas_examples.common.generative.quantize import quantize_model
+from brevitas_examples.common.generative import quantize as brevitas_quantize
 from brevitas.quant_tensor import _unpack_quant_tensor
 from brevitas.utils.python_utils import recurse_getattr
 
@@ -27,6 +27,17 @@ from ptq_interlayer.evaluate import perplexity
 from ptq_interlayer.measurement import summarize_profile
 from ptq_interlayer.measurement import synchronize_cuda
 from ptq_interlayer.measurement import write_json
+
+
+_QUANTIZER_RETURN_ORDER = (
+    'linear_input_quant',
+    'weight_quant',
+    'input_quant',
+    'q_scaled_quant',
+    'k_transposed_quant',
+    'v_quant',
+    'attn_output_weights_quant',
+)
 
 
 def call_with_supported_kwargs(function, **kwargs):
@@ -43,6 +54,50 @@ def call_with_supported_kwargs(function, **kwargs):
             f'{function.__name__} from the installed Brevitas version does not support '
             f'these optional arguments; ignoring them: {", ".join(ignored)}')
     return function(**supported)
+
+
+def call_quantize_model_compat(**kwargs):
+    """Adapt Brevitas versions whose quantizer factory returns a mapping.
+
+    Brevitas 0.13.4's quantize_model unpacks the result of generate_quantizers
+    positionally, while generate_quantizers returns a dict. Iterating that dict
+    yields its string keys, which are then mistakenly passed as quantizer
+    objects to QuantLinear. Convert the mapping to the documented layer-map
+    order for the duration of this call. Also route scaling_min_val to the
+    factory, where it is supported, rather than to quantize_model.
+    """
+    scaling_min_val = kwargs.pop('scaling_min_val', None)
+    quantize_fn = brevitas_quantize.quantize_model
+    original_generate_quantizers = brevitas_quantize.generate_quantizers
+    factory_signature = inspect.signature(original_generate_quantizers)
+    supports_scaling_min_val = (
+        'scaling_min_val' in factory_signature.parameters
+        or any(parameter.kind == inspect.Parameter.VAR_KEYWORD
+               for parameter in factory_signature.parameters.values()))
+
+    if scaling_min_val is not None and not supports_scaling_min_val:
+        warnings.warn(
+            'generate_quantizers from the installed Brevitas version does not support '
+            'scaling_min_val; ignoring this optional argument.')
+
+    def compatible_generate_quantizers(*args, **factory_kwargs):
+        if scaling_min_val is not None and supports_scaling_min_val:
+            factory_kwargs.setdefault('scaling_min_val', scaling_min_val)
+        result = original_generate_quantizers(*args, **factory_kwargs)
+        if isinstance(result, dict):
+            missing = [key for key in _QUANTIZER_RETURN_ORDER if key not in result]
+            if missing:
+                raise RuntimeError(
+                    'Unsupported Brevitas quantizer mapping; missing keys: '
+                    + ', '.join(missing))
+            return tuple(result[key] for key in _QUANTIZER_RETURN_ORDER)
+        return result
+
+    brevitas_quantize.generate_quantizers = compatible_generate_quantizers
+    try:
+        return call_with_supported_kwargs(quantize_fn, **kwargs)
+    finally:
+        brevitas_quantize.generate_quantizers = original_generate_quantizers
 
 
 def create_parser():
@@ -79,8 +134,7 @@ def create_parser():
 
 
 def build_quantized_model(model, args, dtype):
-    model = call_with_supported_kwargs(
-        quantize_model,
+    model = call_quantize_model_compat(
         model=model,
         dtype=dtype,
         weight_bit_width=args.weight_bit_width,
