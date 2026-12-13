@@ -7,7 +7,6 @@ def test_quantize_model_compat_unpacks_mapping_and_routes_scaling_min_val(monkey
     keys = engine._QUANTIZER_RETURN_ORDER
     quantizers = {key: object() for key in keys}
     observed_factory_kwargs = {}
-    original_factory = engine.brevitas_quantize.generate_quantizers
 
     def fake_factory(**kwargs):
         observed_factory_kwargs.update(kwargs)
@@ -24,17 +23,16 @@ def test_quantize_model_compat_unpacks_mapping_and_routes_scaling_min_val(monkey
     assert result == tuple(quantizers[key] for key in keys)
     assert observed_factory_kwargs['scaling_min_val'] == 1e-4
     assert observed_factory_kwargs['marker'] == 'called'
+    # The compatibility wrapper must be removed after the call.
     assert engine.brevitas_quantize.generate_quantizers is fake_factory
-
-    # Avoid leaking the module-level test double to later tests.
-    engine.brevitas_quantize.generate_quantizers = original_factory
 
 
 def test_quantize_model_compat_restores_factory_when_quantize_raises(monkeypatch):
-    original_factory = engine.brevitas_quantize.generate_quantizers
+    keys = engine._QUANTIZER_RETURN_ORDER
+    quantizers = {key: object() for key in keys}
 
     def fake_factory(**kwargs):
-        return {}
+        return quantizers
 
     def failing_quantize_model():
         engine.brevitas_quantize.generate_quantizers()
@@ -46,5 +44,5 @@ def test_quantize_model_compat_restores_factory_when_quantize_raises(monkeypatch
     with pytest.raises(ValueError, match='expected test failure'):
         engine.call_quantize_model_compat()
 
+    # The compatibility wrapper must be restored even when quantize_model raises.
     assert engine.brevitas_quantize.generate_quantizers is fake_factory
-    engine.brevitas_quantize.generate_quantizers = original_factory
