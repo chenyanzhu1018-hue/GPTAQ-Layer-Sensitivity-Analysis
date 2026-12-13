@@ -6,12 +6,15 @@ the experiment package independent of that unreleased API difference.
 """
 
 from brevitas.proxy.parameter_quant import BiasQuantProxyFromInjectorBase
+from brevitas.proxy.parameter_quant import WeightQuantProxyFromInjectorBase
 from brevitas.proxy.runtime_quant import ActQuantProxyFromInjectorBase
 from brevitas.proxy.runtime_quant import ClampQuantProxyFromInjector
 from brevitas.proxy.runtime_quant import TruncQuantProxyFromInjector
 
 
 _BIAS_PROXIES = (BiasQuantProxyFromInjectorBase,)
+_WEIGHT_PROXIES = (WeightQuantProxyFromInjectorBase,)
+_PARAM_PROXIES = _WEIGHT_PROXIES + _BIAS_PROXIES
 _ACC_PROXIES = (TruncQuantProxyFromInjector, ClampQuantProxyFromInjector)
 
 
@@ -29,6 +32,22 @@ class DisableEnableQuantization:
     def enable_act_quantization(model, is_training):
         for module in model.modules():
             if isinstance(module, (ActQuantProxyFromInjectorBase, *_ACC_PROXIES)):
+                module.disable_quant = False
+                module.train(is_training)
+
+    @staticmethod
+    def disable_param_quantization(model, is_training):
+        """Disable weight and bias quantizers during the reference forward pass."""
+        for module in model.modules():
+            if isinstance(module, _PARAM_PROXIES):
+                module.train(is_training)
+                module.disable_quant = True
+
+    @staticmethod
+    def enable_param_quantization(model, is_training):
+        """Re-enable weight and bias quantizers after the reference forward pass."""
+        for module in model.modules():
+            if isinstance(module, _PARAM_PROXIES):
                 module.disable_quant = False
                 module.train(is_training)
 
