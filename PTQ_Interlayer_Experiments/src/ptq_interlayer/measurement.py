@@ -30,6 +30,12 @@ def summarize_profile(raw, total):
     }
 
 
+def _json_default(value):
+    if isinstance(value, Path):
+        return str(value)
+    raise TypeError(f'Object of type {type(value).__name__} is not JSON serializable')
+
+
 def write_json(path, configuration, results):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -38,4 +44,5 @@ def write_json(path, configuration, results):
             {'configuration': configuration, 'results': results},
             stream,
             indent=2,
-            ensure_ascii=False)
+            ensure_ascii=False,
+            default=_json_default)
